@@ -627,8 +627,10 @@ for (const purpose of ['pilot', 'ongoing statistics']) test(`real-binding ${purp
   const local = await loadPreviewArtifact(result.destination);
   const req = new Request('https://signatures.gallery/'); Object.defineProperty(req,'cf',{ value:{country:'US'} });
   const html = await (await local.worker.fetch(req,local.env)).text();
-  assert.match(html, ongoing ? /estimate usage and performance of the public Home page/ : /Home-only measurement pilot/);
-  if (ongoing) assert.doesNotMatch(html, /Home-only measurement pilot|Routine audience measurement is not yet qualified/);
+  assert.doesNotMatch(html, /measurement-privacy|data-analytics-action|analytics-status|Exclude this browser|Remove browser exclusion/);
+  assert.ok(html.includes('id="analytics-config"'));
+  assert.doesNotMatch(await readFile(join(result.destination, 'public/assets/preview.js'), 'utf8'), /measurement-privacy|data-analytics-action|analytics-status/);
+  assert.doesNotMatch(await readFile(join(result.destination, 'public/assets/preview.css'), 'utf8'), /measurement-privacy|measurement-actions|analytics-action/);
   let outbound = 0;
   const runtime = new Miniflare(convertV4MiniflareOptions({ workers: [{
     name: 'pilot-ingress', rootPath: result.destination, modules: true,

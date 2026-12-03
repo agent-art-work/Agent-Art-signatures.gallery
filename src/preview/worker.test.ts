@@ -65,8 +65,8 @@ describe("hosted preview Worker", () => {
     const html = await (await request("/about", environment(origin))).text();
     const config = JSON.parse(/<script type="application\/json" id="analytics-config">([^<]*)<\/script>/.exec(html)![1]);
     expect(config).toEqual({ enabled: false, production: origin === PRODUCTION, beaconToken: "", manualRegionalModeQualified: false, documentBoundaryQualified: false, withdrawalQualified: false, regionEligible: false, documentPath: '' });
-    expect(html).toContain('<details id="measurement-privacy">');
-    expect(html).toContain('href="#measurement-privacy">Privacy</a>');
+    expect(html).not.toMatch(/measurement-privacy|data-analytics-action|Exclude this browser|Remove browser exclusion/);
+    expect(html).toContain('id="analytics-config"');
     expect(html).not.toMatch(/googletagmanager|google-analytics|analytics-notice|analytics-settings|Allow analytics|Reject analytics|<dialog/);
   });
 

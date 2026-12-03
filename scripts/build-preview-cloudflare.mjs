@@ -9,7 +9,7 @@ import * as fonts from '../src/v1/fonts.ts';
 import { SITE_CSS } from '../src/v1/siteCss.ts';
 import { OPEN_MINT_CSS } from '../src/openMint/pages.ts';
 import { HOME_PILOT_BINDING, HOME_PILOT_MODE, HOME_MEASUREMENT_MODE } from '../src/preview/homePilotBinding.ts';
-import { ANALYTICS_CSS, galleryAnalytics } from '../src/preview/analyticsMarkup.ts';
+import { galleryAnalytics } from '../src/preview/analyticsMarkup.ts';
 import { previewContentSecurityPolicy } from '../src/preview/worker.ts';
 import { FAVICON_CSP, FAVICON_SVG, FAVICON_URL } from '../src/brand/favicon.ts';
 import { SLOGAN_MBTI_HERO_SCRIPT, SLOGAN_MBTI_HERO_SCRIPT_URL } from '../src/brand/sloganMbtiHero.ts';
@@ -64,7 +64,7 @@ export async function buildPreviewCloudflare({ environment = 'staging', destinat
   assert.equal((await readdir(destination)).length, 0, 'Build output must be empty; never reuse an old artifact.');
   const files = new Map();
   const asset = (url, bytes) => files.set('public' + new URL(url, target.origin).pathname, bytes);
-  asset('/assets/preview.css', SITE_CSS + OPEN_MINT_CSS + ANALYTICS_CSS);
+  asset('/assets/preview.css', SITE_CSS + OPEN_MINT_CSS);
   asset(FAVICON_URL, FAVICON_SVG);
   asset(SLOGAN_MBTI_HERO_SCRIPT_URL, SLOGAN_MBTI_HERO_SCRIPT);
   asset(SLOGAN_TOOLTIP_SCRIPT_URL, SLOGAN_TOOLTIP_SCRIPT);

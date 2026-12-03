@@ -8,7 +8,7 @@ import { bindAnalytics } from "./analyticsUi.js";
 // Anonymous exploration only. No provider discovery, requests, wallet state,
 // transaction restoration, signing or background availability polling.
 bindPreviewWalletNotice(document);
-// Quiet Privacy and preserved browser exclusion; no popup or permission inference.
+// Keep guarded collection startup independent of public settings markup.
 bindAnalytics(document, window);
 bindDocumentPrompts(document, navigator.clipboard, renderInlineFeedback);
 const form = document.querySelector<HTMLFormElement>("[data-preview-explore-form]");
