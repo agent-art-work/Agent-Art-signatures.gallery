@@ -131,3 +131,37 @@ describe.each([
     expect(previewContentSecurityPolicy(false,config)).toContain("connect-src 'none'");
   });
 });
+
+// Public route HTML stays control-free while retaining exact request-bound JSON.
+describe('M7 generated public routes without measurement controls', () => {
+  const ongoing: AnalyticsConfig = { ...markup.galleryAnalytics(origin), homeMeasurement: HOME_MEASUREMENT_MODE,
+    beaconToken: HOME_PILOT_BINDING.publicBeaconToken };
+  const noControls = /measurement-privacy|measurement-actions|data-analytics-action|analytics-status|Exclude this browser|Remove browser exclusion/;
+  const paths = ['/', '/about', '/explore', '/mint', '/me', '/admin', ...ANALYTICS_PATHS.filter(p => p !== '/'),
+    '/p/Alice/INTJ', '/p/Alice/variations', '/signatures/alice', '/unknown', '/p/bad-handle/INTJ'];
+  it.each([...new Set(paths)])('removes controls from %s in OFF and Home-only responses', async path => {
+    const spy = vi.spyOn(markup, 'galleryAnalytics');
+    const network = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('External requests prohibited'));
+    for (const config of [{ ...ongoing, homeMeasurement: undefined, beaconToken: '' }, ongoing]) {
+      spy.mockReturnValue(config);
+      const response = await handlePreviewRequest(request(path), { PUBLIC_ORIGIN: origin, ASSETS: { fetch: vi.fn() } });
+      if (response.headers.get('content-type')?.startsWith('text/html')) {
+        const html = await response.text();
+        expect(html).not.toMatch(noControls);
+        expect(html).not.toMatch(/href=["'][^"']*(?:measurement|exclusion)[^"']*["']/);
+        const value = /id="analytics-config">([^<]*)</.exec(html);
+        if (value) {
+          const bound = JSON.parse(value[1]);
+          expect(bound.enabled).toBe(false);
+          for (const key of ['manualRegionalModeQualified','documentBoundaryQualified','withdrawalQualified']) expect(bound[key]).toBe(false);
+          if (path === '/' && config.homeMeasurement) {
+            expect(bound.homeMeasurement).toBe(HOME_MEASUREMENT_MODE);
+            expect(bound.beaconToken).toBe(HOME_PILOT_BINDING.publicBeaconToken);
+            expect(bound.regionEligible).toBe(true); expect(bound.documentPath).toBe('/');
+          } else if (config.homeMeasurement) expect(bound.regionEligible).toBe(false);
+        }
+      }
+    }
+    expect(network).not.toHaveBeenCalled();
+  });
+});

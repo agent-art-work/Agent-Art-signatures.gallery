@@ -17,13 +17,10 @@ function fixture(config: AnalyticsConfig = qualified) {
   const data = new Map([['work', 'KEEP'], ['auth', 'KEEP'], ['signatures.analytics.preference.v1', '{"choice":"allow"}']]);
   const scripts: any[] = [], writes: string[] = [], listeners: Record<string, (event: any) => void> = {};
   let failure = '';
-  const controls = [{ hidden: true, dataset: { analyticsAction: 'exclude' } }, { hidden: true, dataset: { analyticsAction: 'include' } }];
-  const message = { textContent: '' };
   const doc: any = { referrer: '', head: { append: (s: any) => scripts.push(s) },
     createElement: () => ({ attributes: {} as Record<string,string>, setAttribute(k: string, v: string) { this.attributes[k] = v; } }),
     getElementById: (id: string) => id === 'analytics-config' ? { textContent: JSON.stringify(config) }
-      : id === 'analytics-status' ? message : id === 'measurement-privacy' ? {} : null,
-    querySelectorAll: () => controls,
+      : null,
     addEventListener: (n: string, f: any) => { listeners['doc-' + n] = f; } };
   const win: any = { document: doc, location: { href: origin + '/' }, navigator: { webdriver: false, userAgent: 'Mozilla/5.0' },
     addEventListener: (n: string, f: any) => { listeners[n] = f; },
@@ -31,7 +28,7 @@ function fixture(config: AnalyticsConfig = qualified) {
       getItem: (k: string) => { if (failure === 'read') throw Error('blocked'); return data.get(k) ?? null; },
       setItem: (k: string, v: string) => { if (failure === 'write') throw Error('blocked'); writes.push(k); if (failure !== 'silent') data.set(k,v); },
     } };
-  return { doc, win, data, writes, scripts, controls, message, listeners,
+  return { doc, win, data, writes, scripts, listeners,
     fail: (mode: string) => { failure = mode; }, start: () => createAnalytics({ window: win, config }) };
 }
 describe('reconstructed analytics-OFF candidate — offline fixtures', () => {
@@ -125,15 +122,15 @@ describe('reconstructed analytics-OFF candidate — offline fixtures', () => {
       const f=fixture(config); f.start(); expect(f.scripts).toEqual([]);
     }
   });
-  it('renders quiet functional Privacy/exclusion controls, not consent UI', () => {
-    const html=analyticsMarkup(galleryAnalytics(origin));
-    expect(html).toContain('<details id="measurement-privacy">');
-    expect(html).not.toMatch(/<dialog|<aside|Allow analytics|Reject analytics|googletagmanager|G-QBCNPY7QK1/);
-    const f=fixture(galleryAnalytics(origin)); bindAnalytics(f.doc,f.win);
-    expect(f.message.textContent).toContain('measurement is off'); expect(f.controls[0].hidden).toBe(false);
-    f.listeners['doc-click']({target:{closest:()=>f.controls[0]}});
-    expect(f.data.get(ANALYTICS_EXCLUSION_KEY)).toBe('1'); expect(f.controls[1].hidden).toBe(false);
-    expect(f.scripts).toEqual([]);
+  it('emits only inert configuration and installs no public preference handler', () => {
+    const config = galleryAnalytics(origin);
+    const html = analyticsMarkup(config);
+    expect(html).toBe(`<script type="application/json" id="analytics-config">${JSON.stringify(config)}</script>`);
+    expect(html).not.toMatch(/measurement-privacy|analytics-status|data-analytics-action|Exclude this browser|Remove browser exclusion|<details|<button|<a /);
+    const f = fixture(config), before = [...f.data];
+    bindAnalytics(f.doc, f.win);
+    expect(f.listeners['doc-click']).toBeUndefined();
+    expect(f.scripts).toEqual([]); expect(f.writes).toEqual([]); expect([...f.data]).toEqual(before);
   });
   it('keeps malformed config off and JSON inert', () => {
     expect(analyticsMarkup({...qualified,beaconToken:'</script><script>BAD</script>'})).not.toContain('</script><script>BAD');
@@ -212,16 +209,61 @@ describe.each([
   });
 });
 
-it('uses accurate ongoing Home purpose, status and reload copy without pilot or identifier promises', () => {
+describe('panel-free startup keeps the exact ongoing Home contract (inert DOM)', () => {
   const ongoing: AnalyticsConfig = { ...galleryAnalytics(origin), homeMeasurement: HOME_MEASUREMENT_MODE,
     beaconToken: HOME_PILOT_BINDING.publicBeaconToken, regionEligible: true, documentPath: '/' };
-  const html = analyticsMarkup(ongoing);
-  expect(html).toContain('estimate usage and performance of the public Home page');
-  expect(html).toContain('after a reload or later visit');
-  expect(html).not.toMatch(/measurement pilot|Routine audience measurement is not yet qualified|Allow analytics|<dialog/);
-  const f = fixture(ongoing); bindAnalytics(f.doc, f.win);
-  expect(f.message.textContent).toContain('Home-page measurement was requested');
-  expect(f.scripts).toHaveLength(1);
-  const off = fixture(galleryAnalytics(origin)); bindAnalytics(off.doc, off.win);
-  expect(off.message.textContent).toBe('Browser measurement is off.');
+  it('starts once with no panel, no public click handler and no storage initialization', () => {
+    const f = fixture(ongoing);
+    f.data.set('reading', '{"page":3}'); f.data.set('scenario', 'SAVED');
+    const before = [...f.data];
+    expect(f.doc.getElementById('measurement-privacy')).toBeNull();
+    bindAnalytics(f.doc, f.win); bindAnalytics(f.doc, f.win);
+    expect(f.scripts).toHaveLength(1); expect(f.listeners['doc-click']).toBeUndefined();
+    expect(JSON.parse(f.scripts[0].attributes['data-cf-beacon'])).toEqual({ token: HOME_PILOT_BINDING.publicBeaconToken, spa: false });
+    expect(f.writes).toEqual([]); expect([...f.data]).toEqual(before);
+    const config = JSON.parse(/id="analytics-config">([^<]*)</.exec(analyticsMarkup(ongoing))![1]);
+    expect(config).toEqual(ongoing); expect(config.enabled).toBe(false);
+    for (const key of ['manualRegionalModeQualified','documentBoundaryQualified','withdrawalQualified']) expect(config[key]).toBe(false);
+  });
+  it.each(['1', '', 'true', 'false', 'null', 'unknown', '{"choice":"allow"}'])('preserves and blocks stored exclusion %j', saved => {
+    const f = fixture(ongoing); f.data.set(ANALYTICS_EXCLUSION_KEY, saved); const before = [...f.data];
+    bindAnalytics(f.doc, f.win);
+    expect(f.scripts).toEqual([]); expect(f.writes).toEqual([]); expect([...f.data]).toEqual(before);
+  });
+  it.each([null, '0'])('treats %j only as no explicit exclusion, without writing it', saved => {
+    const f = fixture(ongoing); if (saved !== null) f.data.set(ANALYTICS_EXCLUSION_KEY, saved);
+    const before = [...f.data]; bindAnalytics(f.doc, f.win);
+    expect(f.scripts).toHaveLength(1); expect(f.writes).toEqual([]); expect([...f.data]).toEqual(before);
+  });
+  it.each([null, '0'])('does not let %j bypass any other gate', saved => {
+    const cases = [
+      (f: ReturnType<typeof fixture>) => { f.win.navigator.webdriver = true; },
+      (f: ReturnType<typeof fixture>) => { f.win.navigator.userAgent = 'GPTBot'; },
+      (f: ReturnType<typeof fixture>) => { f.win.location.href = origin + '/p/Alice/INTJ'; },
+      (f: ReturnType<typeof fixture>) => { f.win.location.href = origin + '/?private=1'; },
+      (f: ReturnType<typeof fixture>) => { f.doc.referrer = origin + '/mint'; },
+      (f: ReturnType<typeof fixture>) => { f.fail('read'); },
+    ];
+    for (const close of cases) {
+      const f = fixture(ongoing); if (saved !== null) f.data.set(ANALYTICS_EXCLUSION_KEY, saved);
+      const before = [...f.data]; close(f); bindAnalytics(f.doc, f.win);
+      expect(f.scripts).toEqual([]); expect(f.writes).toEqual([]); expect([...f.data]).toEqual(before);
+    }
+    for (const config of [galleryAnalytics(origin), { ...ongoing, production: false }, { ...ongoing, regionEligible: false },
+      { ...ongoing, documentPath: '' }, { ...ongoing, beaconToken: 'a'.repeat(32) }]) {
+      const f = fixture(config); if (saved !== null) f.data.set(ANALYTICS_EXCLUSION_KEY, saved);
+      bindAnalytics(f.doc, f.win); expect(f.scripts).toEqual([]); expect(f.writes).toEqual([]);
+    }
+  });
+  it('requires a fresh document after a private preference change and preserves work', () => {
+    const f = fixture(ongoing); const before = [...f.data]; bindAnalytics(f.doc, f.win);
+    f.data.set(ANALYTICS_EXCLUSION_KEY, '1'); f.listeners.storage({ key: ANALYTICS_EXCLUSION_KEY });
+    expect(f.win.__signaturesAnalyticsController.status()).toMatchObject({ allowed: false, reloadRequired: true });
+    f.data.set(ANALYTICS_EXCLUSION_KEY, '0'); f.listeners.storage({ key: ANALYTICS_EXCLUSION_KEY });
+    expect(f.win.__signaturesAnalyticsController.status().allowed).toBe(false);
+    expect(f.scripts).toHaveLength(1); expect(f.win.location.reload).toBeUndefined(); expect(f.writes).toEqual([]);
+    expect([...f.data].filter(([k]) => k !== ANALYTICS_EXCLUSION_KEY)).toEqual(before);
+    const next = fixture(ongoing); next.data.set(ANALYTICS_EXCLUSION_KEY, '0'); bindAnalytics(next.doc, next.win);
+    expect(next.scripts).toHaveLength(1); expect(next.writes).toEqual([]);
+  });
 });
